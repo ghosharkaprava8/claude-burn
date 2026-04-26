@@ -1,0 +1,51 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "claude-burn"
+version = "0.1.0"
+requires-python = ">=3.11"
+description = "Compact Claude usage tracking after each Claude task"
+readme = "README.md"
+license = {text = "MIT"}
+authors = [{name = "Arkaprava Ghosh", email = "ghosharkaprava8@gmail.com"}]
+keywords = ["claude", "anthropic", "usage", "tokens", "cost", "budget", "claude-code"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Utilities",
+    "Topic :: Software Development",
+    "Environment :: Console",
+]
+dependencies = [
+    "click>=8.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/ghosharkaprava8/claude-burn"
+Repository = "https://github.com/ghosharkaprava8/claude-burn"
+Issues = "https://github.com/ghosharkaprava8/claude-burn/issues"
+Changelog = "https://github.com/ghosharkaprava8/claude-burn/blob/main/CHANGELOG.md"
+
+[project.scripts]
+claude-burn = "claude_burn.cli:main"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-mock>=3.12",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning"]
