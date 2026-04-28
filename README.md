@@ -40,13 +40,29 @@ Claude usage stats live on the Anthropic dashboard. Switching tabs to check spen
 
 ## Install
 
+### Homebrew (macOS / Linux)
+
+```bash
+brew install ghosharkaprava8/claude-burn/claude-burn
+```
+
+Or, two-step:
+
+```bash
+brew tap ghosharkaprava8/claude-burn
+brew install claude-burn
+```
+
+### pip / pipx / uv
+
 ```bash
 pip install claude-burn
+# or, isolated:
+pipx install claude-burn
+uv tool install claude-burn
 ```
 
 Requires Python 3.11+.
-
-> Prefer isolated installs? `uv tool install claude-burn` or `pipx install claude-burn`.
 
 ---
 
