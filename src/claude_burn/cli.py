@@ -50,6 +50,7 @@ from claude_burn.sources.transcripts import (
 )
 from claude_burn import storage
 from claude_burn import hook as hook_module
+from claude_burn.claude_settings import register_stop_hook
 
 
 @click.group(invoke_without_command=True)
@@ -65,7 +66,8 @@ def cli(ctx: click.Context) -> None:
 @click.option("--force", is_flag=True, help="Overwrite existing config.")
 @click.option("--no-backfill", is_flag=True, help="Skip importing existing transcripts.")
 @click.option("--no-prompt", is_flag=True, help="Skip interactive admin-key prompt.")
-def init(force: bool, no_backfill: bool, no_prompt: bool) -> None:
+@click.option("--no-hook", is_flag=True, help="Skip registering the Stop hook in ~/.claude/settings.json.")
+def init(force: bool, no_backfill: bool, no_prompt: bool, no_hook: bool) -> None:
     """Create config + db, backfill transcripts, optionally connect Admin API for billed cost."""
     ensure_dirs()
     cfg, created = write_default_config(force=force)
@@ -76,6 +78,19 @@ def init(force: bool, no_backfill: bool, no_prompt: bool) -> None:
         td = load_transcripts_dir()
         n = backfill_history(transcripts_dir=td)
         click.echo(f"backfill: imported {n} session(s) from {td}")
+
+    if not no_hook:
+        try:
+            status, bak = register_stop_hook()
+        except RuntimeError as e:
+            click.echo(f"hook: skipped ({e})", err=True)
+        else:
+            if status == "exists":
+                click.echo("hook: already registered in ~/.claude/settings.json")
+            elif status == "created":
+                click.echo("hook: created ~/.claude/settings.json with Stop hook")
+            else:
+                click.echo(f"hook: added Stop hook to ~/.claude/settings.json (backup: {bak.name})")
 
     if not no_prompt and not load_admin_api_key() and sys.stdin.isatty():
         click.echo("")
