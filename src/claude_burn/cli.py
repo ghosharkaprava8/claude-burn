@@ -2,12 +2,66 @@
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 import sys
 import time
+import webbrowser
 from pathlib import Path
 from typing import Optional
 
 import click
+
+ADMIN_KEYS_URL = "https://console.anthropic.com/settings/admin-keys"
+ADMIN_KEY_PREFIX = "sk-ant-admin"
+
+
+def _read_clipboard() -> str:
+    """Best-effort cross-platform clipboard read. Returns empty string if unavailable."""
+    candidates = []
+    if sys.platform == "darwin":
+        candidates.append(["pbpaste"])
+    elif sys.platform.startswith("linux"):
+        if shutil.which("wl-paste"):
+            candidates.append(["wl-paste", "-n"])
+        if shutil.which("xclip"):
+            candidates.append(["xclip", "-selection", "clipboard", "-o"])
+        if shutil.which("xsel"):
+            candidates.append(["xsel", "--clipboard", "--output"])
+    elif sys.platform == "win32":
+        candidates.append(["powershell.exe", "-NoProfile", "-Command", "Get-Clipboard"])
+    for cmd in candidates:
+        try:
+            out = subprocess.check_output(cmd, stderr=subprocess.DEVNULL, timeout=2).decode("utf-8", "replace")
+            return out.strip()
+        except Exception:
+            continue
+    return ""
+
+
+def _capture_admin_key_via_browser() -> Optional[str]:
+    """Open Console admin-keys page, poll clipboard up to ~30s for an admin key. Falls back to hidden prompt."""
+    click.echo(f"Opening {ADMIN_KEYS_URL} ...")
+    try:
+        webbrowser.open(ADMIN_KEYS_URL)
+    except Exception:
+        click.echo(f"(could not auto-open; visit manually: {ADMIN_KEYS_URL})")
+    click.echo("Create a key and copy it. claude-burn will pick it up from your clipboard automatically.")
+    click.echo("Waiting up to 30s for clipboard... (Ctrl-C to paste manually)")
+    seen_initial = _read_clipboard()
+    deadline = time.time() + 30
+    try:
+        while time.time() < deadline:
+            cb = _read_clipboard()
+            if cb and cb != seen_initial and cb.startswith(ADMIN_KEY_PREFIX):
+                click.echo("captured key from clipboard.")
+                return cb
+            time.sleep(1)
+    except KeyboardInterrupt:
+        pass
+    click.echo("clipboard timeout / no admin key detected.")
+    key = click.prompt("paste admin API key (hidden)", hide_input=True, default="", show_default=False).strip()
+    return key or None
 
 from claude_burn import __version__
 from claude_burn.analytics import (
@@ -92,15 +146,19 @@ def init(force: bool, no_backfill: bool, no_prompt: bool, no_hook: bool) -> None
             else:
                 click.echo(f"hook: added Stop hook to ~/.claude/settings.json (backup: {bak.name})")
 
-    if not no_prompt and not load_admin_api_key() and sys.stdin.isatty():
+    interactive = not no_prompt and sys.stdin.isatty()
+    admin_connected = bool(load_admin_api_key())
+
+    if interactive and not admin_connected:
         click.echo("")
-        click.echo("Optional: connect Anthropic Admin API for billed cost (vs estimate).")
-        click.echo("Get a key: https://console.anthropic.com/settings/admin-keys")
-        if click.confirm("Add admin API key now?", default=False):
-            key = click.prompt("admin API key", hide_input=True, default="", show_default=False).strip()
-            if key:
+        click.echo("Connect Anthropic Admin API?")
+        click.echo("  Used only to read your real-time Claude billing usage and monthly limits.")
+        click.echo("  Key stored locally (chmod 0600). No telemetry, no network beyond Anthropic.")
+        if click.confirm("Grant access?", default=True):
+            key = _capture_admin_key_via_browser()
+            if key and key.startswith(ADMIN_KEY_PREFIX):
                 p = save_admin_api_key(key)
-                click.echo(f"saved to {p} (chmod 0600). Env var ANTHROPIC_ADMIN_API_KEY also honored.")
+                click.echo(f"saved to {p}")
                 budget = load_budget()
                 start, end = billing_period(reset_day=budget.reset_day)
                 try:
@@ -116,8 +174,25 @@ def init(force: bool, no_backfill: bool, no_prompt: bool, no_hook: bool) -> None
                     }
                     storage.set_meta("billed_report", json.dumps(payload))
                     click.echo(f"synced billed cost: ${report.total_usd:.2f} for {start} → {end}")
+                    admin_connected = True
                 except AdminApiError as e:
                     click.echo(f"sync failed: {e}", err=True)
+            elif key:
+                click.echo(f"key did not match expected prefix '{ADMIN_KEY_PREFIX}'. skipped.", err=True)
+
+    if interactive and not admin_connected and load_budget().monthly_usd is None:
+        click.echo("")
+        click.echo("Set a monthly budget so status can show dollars left.")
+        if click.confirm("Set monthly budget now?", default=True):
+            amount = click.prompt("monthly budget USD", type=float, default=50.0)
+            reset = click.prompt("billing reset day (1-28)", type=int, default=1)
+            p = config_path()
+            text = p.read_text()
+            text = _update_toml_value(text, "monthly_usd", str(float(amount)))
+            text = _update_toml_value(text, "reset_day", str(max(1, min(int(reset), 28))))
+            p.write_text(text)
+            click.echo(f"budget: ${float(amount):.2f}/month · reset day {max(1, min(int(reset), 28))}")
+
     click.echo("")
     click.echo("done. Try: claude-burn status")
 
